@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+/data/
+/evals/
+/source.txt
+*.dump
+*.sqlite3*
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.langgraph_api/
+.DS_Store
+/web/node_modules/
+/web/dist/
+*.tsbuildinfo

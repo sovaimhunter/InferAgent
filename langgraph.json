@@ -1,0 +1,17 @@
+{
+  "dependencies": [
+    "."
+  ],
+  "graphs": {
+    "block_notes": "./inferagent/notes/graph.py:graph",
+    "import_pipeline": "./inferagent/pipeline/graph.py:pipeline",
+    "predict": "./inferagent/predict/graph.py:graph",
+    "persons": "./inferagent/write/persons.py:graph",
+    "writer": "./inferagent/write/graph.py:writer",
+    "lineage": "./inferagent/write/lineage.py:lineage",
+    "headwords": "./inferagent/write/headwords.py:headwords",
+    "dao": "./inferagent/write/dao.py:graph",
+    "restyle": "./inferagent/write/restyle.py:graph"
+  },
+  "env": ".env"
+}
