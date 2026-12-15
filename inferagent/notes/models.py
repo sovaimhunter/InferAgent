@@ -78,6 +78,7 @@ def chat_model(
     model: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
+    thinking: bool | None = None,
 ) -> BaseChatModel:
     """beta：DeepSeek 官方接口走 beta 地址（严格模式的函数调用只在那里有）；百炼不分。
     model：不填就是写笔记/答题的模型（NOTES_MODEL）；判分时填判分模型。
@@ -89,6 +90,7 @@ def chat_model(
     """
     s = get_settings()
     name = model or model_name()
+    think = s.notes_thinking if thinking is None else thinking  # 不填就跟写笔记的开关
     if api_key or via_deepseek_api(model):
         url = (base_url or s.deepseek_base_url).rstrip("/")
         official = url == s.deepseek_base_url.rstrip("/")
@@ -99,7 +101,7 @@ def chat_model(
             max_tokens=MAX_TOKENS,
             timeout=REQUEST_TIMEOUT,
             max_retries=MAX_RETRIES,
-            extra_body={"thinking": {"type": "enabled" if s.notes_thinking else "disabled"}},
+            extra_body={"thinking": {"type": "enabled" if think else "disabled"}},
         )
     return ChatOpenAI(
         model=name,
@@ -108,7 +110,7 @@ def chat_model(
         temperature=0,
         timeout=REQUEST_TIMEOUT,
         max_retries=MAX_RETRIES,
-        extra_body={"enable_thinking": s.notes_thinking},
+        extra_body={"enable_thinking": think},
     )
 
 
@@ -129,7 +131,11 @@ def submit_tool(
 
 
 def submitter(
-    tool: dict, model: str | None = None, api_key: str | None = None, base_url: str | None = None
+    tool: dict,
+    model: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    thinking: bool | None = None,
 ):
     """只给模型一个提交工具。
 
@@ -139,9 +145,11 @@ def submitter(
     """
     name = tool["function"]["name"]
     if api_key or is_deepseek(model):
-        llm = chat_model(beta=True, model=model, api_key=api_key, base_url=base_url)
+        llm = chat_model(
+            beta=True, model=model, api_key=api_key, base_url=base_url, thinking=thinking
+        )
         return llm.bind_tools([tool], strict=True, tool_choice=name)
-    return chat_model(model=model).bind_tools([tool], strict=True)
+    return chat_model(model=model, thinking=thinking).bind_tools([tool], strict=True)
 
 
 def writer():

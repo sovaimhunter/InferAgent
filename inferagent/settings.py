@@ -26,6 +26,7 @@ class Settings(BaseSettings):
 
     lineage_surname: str = ""
     lineage_root: str = ""
+    chronology_path: Path | None = None
     focus_character: str = ""
 
     # 对话模型（阿里云百炼的 OpenAI 兼容接口）
@@ -43,6 +44,10 @@ class Settings(BaseSettings):
 
     # 判分模型（道论推理测试集）：和答题模型不是同一个，避免"自己给自己判卷"偏宽
     judge_model: str = "deepseek-v4-pro"
+    judge_thinking: bool = True
+    support_thinking: bool = True
+    eval_cutoff_chapter: int | None = None
+    eval_reference_score: float | None = None
 
     # DeepSeek 官方接口
     deepseek_api_key: SecretStr = SecretStr("")

@@ -584,3 +584,63 @@ def dao_entry(conn: psycopg.Connection, name: str) -> DaoEntry | None:
         places=places(conn, pids),
         upto_chapter=block_chapter(conn, upto_block),
     )
+
+
+EVENT_FIELDS = (
+    "id", "text", "kind", "who", "note_ids", "pids", "chapter", "source", "tier",
+    "ago", "after_text", "doubt", "merged", "added",
+)  # fmt: skip
+
+
+@dataclass
+class Timeline:
+    events: list[dict]  # 已排好先后：先往事（正文以前），后正文
+    links: dict[str, str]  # 涉及的名字 → 站内页面（有列传、势力志、道论词条的才有）
+    notes: dict[int, Cited]
+    places: dict[int, str]
+    upto_chapter: int | None
+
+
+def timeline(conn: psycopg.Connection) -> Timeline | None:
+    row = conn.execute(
+        "SELECT content, upto_block FROM writeups WHERE kind = 'timeline' AND name = '大事件线'"
+    ).fetchone()
+    if row is None:
+        return None
+    content, upto_block = row
+    events = [
+        {k: e.get(k) for k in EVENT_FIELDS}
+        | {"source": "往事" if e.get("source") == "往事" else "正文"}
+        | {"era": (e.get("coord") or {}).get("era")}
+        for e in content["events"]
+    ]
+    pages = {
+        (kind, name)
+        for kind, name in conn.execute(
+            "SELECT kind, name FROM writeups WHERE kind IN ('person', 'faction', 'dao')"
+        )
+    }
+    base = {
+        "person": "/biography/",
+        "faction": "/factions/",
+        "dao": "/daolun/",
+    }
+    links = {}
+    for name in {w for e in events for w in e["who"] or []}:
+        for kind, key in (
+            ("person", name),
+            ("faction", name),
+            ("dao", name),
+        ):
+            if (kind, key) in pages:
+                links[name] = base[kind] + key
+                break
+    ids: set[int] = {i for e in content["events"] for i in e.get("note_ids") or []}
+    pids: set[int] = {p for e in content["events"] for p in e.get("pids") or []}
+    return Timeline(
+        events=events,
+        links=links,
+        notes=cited_notes(conn, ids),
+        places=places(conn, pids),
+        upto_chapter=block_chapter(conn, upto_block),
+    )

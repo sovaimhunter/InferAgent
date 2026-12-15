@@ -11,6 +11,7 @@ bge-m3 两边都不加。用法不对，检索准确度会明显下降。
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Literal
 
@@ -48,17 +49,25 @@ def embed(texts: list[str], model: str, kind: Literal["query", "document"]) -> l
     s = get_settings()
     online = bool(s.embedding_api_key.get_secret_value())
     vectors: list[list[float]] = []
-    with httpx.Client(timeout=300) as client:
+    # 本机 Ollama 不走代理：系统代理开着时，httpx 默认连 localhost 也会走代理，回 502
+    with httpx.Client(timeout=300, trust_env=online) as client:
         for i in range(0, len(texts), BATCH):
             batch = [prefix + t for t in texts[i : i + BATCH]]
             vectors += _online(client, batch) if online else _ollama(client, batch, model)
     return vectors
 
 
+RETRIES = 4  # 本机 Ollama 换模型、同时请求太多时会临时回 5xx：等一会儿再试
+
+
 def _ollama(client: httpx.Client, batch: list[str], model: str) -> list[list[float]]:
-    response = client.post(
-        f"{get_settings().embedding_base_url}/api/embed", json={"model": model, "input": batch}
-    )
+    url = f"{get_settings().embedding_base_url}/api/embed"
+    response = client.post(url, json={"model": model, "input": batch})
+    for attempt in range(RETRIES):
+        if response.status_code < 500:
+            break
+        time.sleep(2 * (attempt + 1))
+        response = client.post(url, json={"model": model, "input": batch})
     response.raise_for_status()
     return response.json()["embeddings"]
 

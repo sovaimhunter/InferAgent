@@ -8,38 +8,56 @@
 只能按名字在笔记正文里找，所以每个势力要列出它在书里的几种叫法（FACTIONS）。
 材料太多时，先保留设定、往事、地点这几类，情节事件均匀抽一部分。
 
+批量写是一条并行的 LangGraph 流水线：
+
+    start ─(Send，每篇一份)→ one × N ─全部做完→ report → END    （外壳见 inferagent/write/batch.py）
+
+同时写好几篇（压力交给 DeepSeek），每篇写完立刻存库、一篇一篇存；查向量库全进程限流。
+一篇写不成只记进报告。
+
 用法（在项目根目录运行）：
-    uv run python -m inferagent.write.faction 示例组织
-    uv run python -m inferagent.write.faction 示例组织一 示例组织二
+    uv run python -m inferagent.write.faction 示例组织 萧家        指定几篇（会重写）
+    uv run python -m inferagent.write.faction --all              名单里还没写的全部
 """
 
 from __future__ import annotations
 
-import argparse
 from functools import partial
 
 import psycopg
 from psycopg.types.json import Jsonb
 
 from inferagent.db import connect
-from inferagent.notes.graph import LANGFUSE
 from inferagent.prompts import render
-from inferagent.settings import get_settings
 from inferagent.write.agent import notes_tool, paragraph_texts, text_tools
+from inferagent.write.batch import STORE, build_batch, run_cli
+from inferagent.write.daotong import apply as apply_tree
 from inferagent.write.graph import write_until_valid
 from inferagent.write.schema import Faction, check_faction
 from inferagent.write.style import choose_style, mark_style
 
-# 势力 → (类型, 书里的几种叫法)。类型决定「传承」「主事」这几栏怎么写。
+# 势力 → (类型, 书里的几种叫法)。类型决定「传承」「主事」这几栏怎么写：
+# 家族 / 宗门 / 道统 / 国朝（王朝、国家：传承写国统，主事写历代君主）。
 FACTIONS: dict[str, tuple[str, list[str]]] = {}
 MAX_NOTES = 900  # 一次给模型的笔记上限（约 6 万字）
 KEEP_FIRST = ("世界设定", "往事历史", "重要地点", "人物档案", "法宝功法", "道论说法")
 
 
+def _spread(rows: list, n: int) -> list:
+    """从按书中先后排好的 rows 里均匀取 n 条（不只取前面的）。"""
+    if n <= 0:
+        return []
+    if len(rows) <= n:
+        return rows
+    step = len(rows) / n
+    return [rows[int(k * step)] for k in range(n)]
+
+
 def material(
-    conn: psycopg.Connection, aliases: list[str]
+    conn: psycopg.Connection, aliases: list[str], first: tuple[str, ...] = KEEP_FIRST
 ) -> tuple[str, dict[int, str], dict[int, int]]:
     """提到任一叫法的笔记，一条一行：#编号 第几章｜类别｜谁说的｜内容。
+    超过 MAX_NOTES 条时，first 这几类先收，其余均匀抽。
     返回 (文字, 编号 → 旁白/对话/心理, 编号 → 章)。"""
     rows = conn.execute(
         """
@@ -52,13 +70,9 @@ def material(
         ([f"%{a}%" for a in aliases],),
     ).fetchall()
     if len(rows) > MAX_NOTES:
-        first = [r for r in rows if r[2] in KEEP_FIRST][:MAX_NOTES]
-        rest = [r for r in rows if r[2] not in KEEP_FIRST]
-        room = MAX_NOTES - len(first)
-        picked = {r[0] for r in first}
-        if room > 0 and rest:
-            step = len(rest) / room
-            picked |= {rest[int(k * step)][0] for k in range(min(room, len(rest)))}
+        kept = _spread([r for r in rows if r[2] in first], MAX_NOTES)
+        rest = [r for r in rows if r[2] not in first]
+        picked = {r[0] for r in kept} | {r[0] for r in _spread(rest, MAX_NOTES - len(kept))}
         rows = [r for r in rows if r[0] in picked]
     lines = []
     for note_id, chapter, kind, speaker_type, speaker_name, content in rows:
@@ -125,42 +139,40 @@ def save(
     )
 
 
-def show(name: str, f: Faction) -> None:
-    def line(sentences: list) -> str:
-        return "".join(f"{s.text}{s.note_ids}" for s in sentences)
+# ---------------------------------------------------------------------------
+# 批量：并行外壳见 inferagent/write/batch.py
+# ---------------------------------------------------------------------------
 
-    print(f"\n【{name}】{f.epithet}")
-    print("概述：" + line(f.summary))
-    for p in f.periods:
-        print(f"\n〔{p.title}〕" + line(p.sentences))
-    for title, part in (("根基", f.base), ("传承", f.legacy), ("门规家训", f.rules)):
-        if part:
-            print(f"\n{title}：" + line(part))
-    if f.leaders:
-        print("\n历代主事：" + "；".join(f"{x.name}（{x.role}）" for x in f.leaders))
-    if f.relations:
-        print("与其他势力：" + "；".join(f"{x.name}（{x.relation}）" for x in f.relations))
-    for a in f.appraisals:
-        print(f"评价·{a.who}：{a.text}")
+
+def plan(names: list[str], everything: bool) -> list[str]:
+    queue = list(names)
+    with connect() as conn:
+        apply_tree(conn)  # 手工定的树、别名每次先写进词头表（重跑词头流水线后不会丢）
+        conn.commit()
+        if everything:
+            rows = conn.execute("SELECT name FROM writeups WHERE kind = 'faction'").fetchall()
+            written = {r[0] for r in rows}
+            queue += [n for n in FACTIONS if n not in written and n not in queue]
+    return queue
+
+
+def work(name: str, model: str) -> str:
+    """写一篇、存一篇，返回一句话定位。"""
+    with connect() as conn:
+        faction, chapters = write_faction(conn, name, model)
+        with STORE:
+            save(conn, name, faction, chapters, model)
+            mark_style(conn, "faction", name, choose_style("faction")[0])
+            conn.commit()
+    return faction.epithet
+
+
+# LangGraph Studio 读取的就是这个对象（见 langgraph.json）
+graph = build_batch(title="势力志流水线报告", prefix="势力志", plan=plan, work=work)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="给势力写势力志，存进 writeups 表")
-    parser.add_argument("names", nargs="+", help="势力名")
-    parser.add_argument("--model", help="默认用 NOTES_MODEL")
-    args = parser.parse_args()
-    model = args.model or get_settings().notes_model
-    try:
-        with connect() as conn:
-            for name in args.names:
-                faction, chapters = write_faction(conn, name, model)
-                save(conn, name, faction, chapters, model)
-                mark_style(conn, "faction", name, choose_style("faction")[0])
-                conn.commit()
-                show(name, faction)
-    finally:
-        if LANGFUSE is not None:
-            LANGFUSE.flush()
+    run_cli(graph, prefix="势力志", description="势力志流水线：挑势力 → 并行写 → 存 → 报告")
 
 
 if __name__ == "__main__":

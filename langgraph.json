@@ -4,6 +4,8 @@
   ],
   "graphs": {
     "block_notes": "./inferagent/notes/graph.py:graph",
+    "incremental_update": "./inferagent/pipeline/update.py:update",
+    "factions": "./inferagent/write/faction.py:graph",
     "import_pipeline": "./inferagent/pipeline/graph.py:pipeline",
     "predict": "./inferagent/predict/graph.py:graph",
     "persons": "./inferagent/write/persons.py:graph",

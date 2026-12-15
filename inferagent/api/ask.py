@@ -51,7 +51,7 @@ from inferagent.predict.schema import MARK, marks
 from inferagent.predict.tools import cutoff_pid
 from inferagent.settings import get_settings
 
-WEB_MAX_LOOKUPS = 80  # 网页上每个问题默认最多查几次（用户可以在设置里改）
+WEB_MAX_LOOKUPS = 180  # 网页上每个问题默认最多查几次（用户可以在设置里改）；和免费试用、测评一致
 TRIAL_MAX_LOOKUPS = 180
 LOOKUPS_RANGE = (
     10,
@@ -276,8 +276,11 @@ def run(
     base_url: str | None = None,
     max_lookups: int = WEB_MAX_LOOKUPS,
     history: list[tuple[str, str]] | None = None,
+    callbacks: list[Any] | None = None,
 ) -> Iterator[dict]:
-    """在线程里跑 Agent，每一步产出事件。收到显式停止后，在流程节点之间退出。"""
+    """在线程里跑 Agent，每一步产出事件。收到显式停止后，在流程节点之间退出。
+
+    callbacks 只有测评传（Langfuse 回调、用量统计）；网页不传，流程不挂任何回调。"""
     config: Any = {
         "configurable": {
             "api_key": api_key,
@@ -287,6 +290,8 @@ def run(
         },
         "recursion_limit": 2 * MAX_LOOKUPS + 20,
     }
+    if callbacks:
+        config["callbacks"] = callbacks
     inputs: PredictInput = {"question": question, "cutoff_chapter": chapter}
     if history:
         inputs["history"] = history

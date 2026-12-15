@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import difflib
 import re
 
 from pydantic import BaseModel, Field
@@ -531,3 +532,8 @@ def check_dao(
         material,
     )
     return problems[:20]
+
+
+def _similar(a: str, b: str) -> float:
+    norm = re.compile(r"[\W_]+")
+    return difflib.SequenceMatcher(None, norm.sub("", a), norm.sub("", b)).ratio()

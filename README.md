@@ -35,7 +35,28 @@ uv run python -m inferagent.pipeline.graph --raw /path/to/your-source.txt
 
 本机嵌入默认使用 Ollama 的 `bge-m3`。也可通过 `.env` 指定兼容接口。模型根据导入的语料生成笔记，问答检索按所选章节限制范围，并附出处。继续导入时，流水线先检查已导入章节的段落编号，再补齐新增内容。
 
-人物、关系和术语词条由 `inferagent/write/` 中的流水线从现有笔记生成。可在 `.env` 设置家谱的起始人物、姓氏或重点人物，也可按自己的语料配置组织别名和词头树。评测题集可放在 `evals/questions.csv`，列名为 `id,难度,截断章,题目,必答内容,关键段落号,备注`。
+人物、关系和术语词条由 `inferagent/write/` 中的流水线从现有笔记生成。可在 `.env` 设置家谱的起始人物、姓氏或重点人物，也可按自己的语料配置组织别名和词头树。
+
+## 增量更新与时间线
+
+```sh
+uv run python -m inferagent.pipeline.update --skip-import --plan-only
+uv run python -m inferagent.pipeline.update --raw /path/to/your-source.txt
+uv run python -m inferagent.write.events --help
+```
+
+增量流程先检查原文变化，再更新知识库和受新笔记影响的已有人物、组织和亲属关系。可通过 `CHRONOLOGY_PATH` 指定自备时间框架 JSON，包含 `eras` 数组及可选的 `anchors`。时代条目使用 `name`、`track`、`span`、`note_ids`，可选填 `aliases`、`years`、`doubt`。生成事件后可在前端的「大事」页查看时间线与出处。
+
+## 评测
+
+评测使用自备 Markdown 题集与答案标准。题目表可放在 `evals/candidates.md`，每个类别小标题以 `## 第 1 类` 这类格式开头，表格前四列依次为题号、难度、题目和来源。答案文件 `evals/answers.md` 的每题以 `### q01 题目` 开头，下面可写 `- 必答：`、`- 必须：`、`- 不能：` 和 `- 关键段落：`。正文和评测数据均由使用者本地提供。
+
+```sh
+uv run python -m inferagent.eval.experiment --dataset demo --run baseline --smoke
+uv run python -m inferagent.eval.calibrate --help
+```
+
+完整实验需要配置 Langfuse 和模型。评测分别计算回答正确性和引用支撑，并支持校准表、重判和稳定性对比。可用 `EVAL_CUTOFF_CHAPTER` 设置截断章，用 `EVAL_REFERENCE_SCORE` 指定自己的回归基线。
 
 ## 验证
 

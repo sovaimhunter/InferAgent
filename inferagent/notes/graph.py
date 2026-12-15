@@ -372,6 +372,10 @@ def _langfuse() -> Langfuse | None:
         base_url=s.langfuse_host,
         # 发送运行记录最多等 30 秒（默认 5 秒，本机 Langfuse 忙时会报 Failed to export spans）
         timeout=30,
+        # 一批最多发 16 个 span（默认 512）。问道每次模型调用都带十几万字上下文，一个 span 常有
+        # 几百 KB；测评并发 12 时一批超过服务端 16MB 上限被整批拒收（2026-12-14 丢了约 2500 个
+        # span，3 道题的实验条目没进 Langfuse）。
+        flush_at=16,
     )
 
 

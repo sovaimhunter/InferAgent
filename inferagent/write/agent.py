@@ -44,6 +44,7 @@ MAX_CONTEXT_CHARS = 300_000
 MAX_IDLE = 5  # 既不查也不交的回复，连续这么多次就放弃（防止空转）
 MILVUS_RETRY = 10  # 向量库连不上时，隔几秒重连
 MILVUS_WAIT = 120  # 最多等几秒（够 Milvus 自动重启）
+MILVUS_SLOTS = 3  # 同时查 Milvus 的最多几个（批量并行写稿时，模型调用可以开很多，向量库扛不住）
 LAST_PID = 2**31 - 1  # 查全书：没有"后文"的限制
 # 流水线运行时设成这次的 Langfuse session，每次模型调用都挂到同一个 session 下（见 lineage.py）
 SESSION: ContextVar[str | None] = ContextVar("write_session", default=None)
@@ -51,7 +52,9 @@ SESSION: ContextVar[str | None] = ContextVar("write_session", default=None)
 # 每百万 token 的人民币价格（空闲时段）：输入·缓存命中、输入·缓存未命中、输出（含思考）。
 # 来源：DeepSeek 官方「模型 & 价格」（2026-12 查）。高峰时段（北京时间工作日 9–12、14–18 点）翻倍；
 # 法定节假日全天空闲，这里没算，节假日会按高峰多算。没列的模型只记 token、不算钱。
-PRICES = {"deepseek-flash": (0.02, 1.0, 4.0)}
+# deepseek-v4-pro（测评裁判）：官方页的价格表抓不下来，按第三方转载的高峰价
+# ¥0.3 / ¥9 / ¥27 折半（2026-12-14 查），以 DeepSeek 账单为准。
+PRICES = {"deepseek-flash": (0.02, 1.0, 4.0), "deepseek-v4-pro": (0.15, 4.5, 13.5)}
 BEIJING = dt.timezone(dt.timedelta(hours=8))
 
 
@@ -61,6 +64,7 @@ def peak(now: dt.datetime | None = None) -> bool:
 
 
 _USAGE_LOCK = threading.Lock()
+_MILVUS_GATE = threading.BoundedSemaphore(MILVUS_SLOTS)
 
 
 @dataclass
@@ -199,7 +203,8 @@ class Milvus:
         waited = 0
         while True:
             try:
-                return fn(self.client)
+                with _MILVUS_GATE:  # 全进程同时最多 MILVUS_SLOTS 个查询，其余排队
+                    return fn(self.client)
             except MilvusException:
                 if waited >= MILVUS_WAIT:
                     raise

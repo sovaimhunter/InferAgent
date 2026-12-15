@@ -192,6 +192,7 @@ export type Lineage = {
 
 // review：额外显示待核标记和关系依据（只在本机有效）；默认接口也返回完整世系。
 export const catalogPaths = {
+  timeline: "/timeline",
   biographies: "/biographies",
   biography: (name: string) => `/biographies/${encodeURIComponent(name)}`,
   factions: "/factions",
@@ -234,3 +235,29 @@ export type DaoEntry = {
   upto_chapter: number | null;
 };
 export type Daolun = { nodes: DaoNode[]; notes: Record<string, CitedNote> };
+
+
+export type TimelineEvent = {
+  id: string;
+  text: string;
+  kind: string; // 证道 / 陨落 / 大战 / 灭门 / 立国 / 灭国 / 道统 / 其他
+  who: string[] | null;
+  note_ids: number[];
+  pids: number[];
+  chapter: number | null; // 正文：发生在第几章；往事：最早讲到它的一章
+  source: "往事" | "正文";
+  tier: "主线" | "次要";
+  ago: string | null; // 书里给的年数（「一千六百多年前」）
+  era?: string | null; // 往事所属时代（时代框架）；待定的写「待定」
+  after_text: string | null;
+  doubt: string | null; // 先后拿不准的原因
+  merged: number;
+  added: string | null; // 新章增量时加进来的
+};
+export type Timeline = {
+  events: TimelineEvent[]; // 已排好：先往事，后正文
+  links: Record<string, string>; // 名字 → 站内页面
+  notes: Record<string, CitedNote>;
+  places: Record<string, string>;
+  upto_chapter: number | null;
+};

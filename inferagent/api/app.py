@@ -120,3 +120,11 @@ def lineage(
         request.client is not None and request.client.host in ("127.0.0.1", "::1")
     )
     return lineage_q.lineage(conn, review=review and local)
+
+
+@app.get("/api/timeline", dependencies=[Depends(cache_catalog)])
+def timeline(conn: Conn) -> queries.Timeline:
+    found = queries.timeline(conn)
+    if found is None:
+        raise HTTPException(404, "大事件线还没有定稿")
+    return found

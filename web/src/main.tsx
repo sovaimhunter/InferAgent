@@ -14,6 +14,7 @@ import { Daolun } from "./pages/Daolun";
 import { DaoEntry } from "./pages/DaoEntry";
 import { FactionPage } from "./pages/FactionPage";
 import { Factions } from "./pages/Factions";
+import { Events } from "./pages/Events";
 import { Facts } from "./pages/Facts";
 import { Home } from "./pages/Home";
 import { Lineage } from "./pages/Lineage";
@@ -66,6 +67,7 @@ function App() {
             >
               道论
             </NavLink>
+            <NavLink to="/events">大事</NavLink>
             <NavLink to="/ask">问道</NavLink>
           </nav>
           <ThemeToggle theme={theme} onToggle={toggle} />
@@ -81,6 +83,7 @@ function App() {
           <Route path="/factions/:name" element={<FactionPage />} />
           <Route path="/daolun" element={<Daolun />} />
           <Route path="/daolun/:name" element={<DaoEntry />} />
+          <Route path="/events" element={<Events />} />
           <Route path="/ask" element={<Ask />} />
           <Route path="/notes" element={<Facts overview={overview} />} />
           <Route path="/persons" element={<Persons />} />

@@ -129,7 +129,18 @@ def lookup_node(state: WriterState, config: RunnableConfig) -> Update:
             answer = "对话已经太长，不能再查了，请把已经查到的整理好提交。"
         else:
             lookups += 1
-            found = tool.run(tool.args.model_validate(call["args"]))
+            try:
+                found = tool.run(tool.args.model_validate(call["args"]))
+            except Exception as exc:  # noqa: BLE001  查询出错（向量服务、数据库、参数）：告诉模型，不让整批停
+                print(f"  查 {lookups}：{call['name']} 出错：{exc}", flush=True)
+                replies.append(
+                    ToolMessage(
+                        f"这次查询出错了（{type(exc).__name__}），可以换个说法再查，"
+                        "或者用已经查到的材料继续。",
+                        tool_call_id=call["id"],
+                    )
+                )
+                continue
             print(f"  查 {lookups}：{call['name']} {call['args']}", flush=True)
             for note_id, (speaker, chapter) in found.notes.items():
                 material[note_id] = speaker
